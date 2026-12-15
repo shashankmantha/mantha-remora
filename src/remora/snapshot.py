@@ -15,6 +15,7 @@ Regenerate the checked-in schema after a deliberate change with:
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal
@@ -135,6 +136,13 @@ class Snapshot(_Model):
     os: OSFacts | None = None
 
 
+# Every Snapshot field that is not one of these is a probe's section.
+_HEADER_FIELDS = frozenset(
+    {"schema_version", "remora_version", "target", "started_at", "finished_at", "probes"}
+)
+SECTION_NAMES: frozenset[str] = frozenset(Snapshot.model_fields) - _HEADER_FIELDS
+
+
 def now() -> datetime:
     """The current time in UTC. Every timestamp in a snapshot comes from here."""
     return datetime.now(UTC)
@@ -145,17 +153,34 @@ def new_snapshot(
     *,
     started_at: datetime,
     finished_at: datetime,
-    probes: dict[str, ProbeOutcome],
-    os: OSFacts | None,
+    probes: Mapping[str, ProbeOutcome],
+    sections: Mapping[str, BaseModel],
 ) -> Snapshot:
-    """Build a snapshot stamped with this remora's version."""
-    return Snapshot(
-        remora_version=__version__,
-        target=target,
-        started_at=started_at,
-        finished_at=finished_at,
-        probes=probes,
-        os=os,
+    """Build a snapshot stamped with this remora's version.
+
+    `probes` and `sections` are keyed by section name. A section must be present
+    exactly when its probe's outcome is `ok`, so a missing section always has a
+    reason; anything else is a bug in the caller and raises ValueError.
+    """
+    unknown = (probes.keys() | sections.keys()) - SECTION_NAMES
+    if unknown:
+        raise ValueError(f"no snapshot section named {', '.join(sorted(unknown))}")
+    disagree = sorted(
+        name
+        for name in probes.keys() | sections.keys()
+        if (name in probes and probes[name].status is ProbeStatus.OK) != (name in sections)
+    )
+    if disagree:
+        raise ValueError(f"section and probe outcome disagree for {', '.join(disagree)}")
+    return Snapshot.model_validate(
+        {
+            "remora_version": __version__,
+            "target": target,
+            "started_at": started_at,
+            "finished_at": finished_at,
+            "probes": dict(probes),
+            **sections,
+        }
     )
 
 

@@ -5,6 +5,7 @@ from remora.transport.base import (
     CommandNotAllowed,
     CommandResult,
     CommandTimeout,
+    TargetLost,
     Transport,
     TransportError,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "CommandTimeout",
     "LocalTransport",
     "SSHTransport",
+    "TargetLost",
     "Transport",
     "TransportError",
 ]

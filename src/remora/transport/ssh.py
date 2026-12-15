@@ -14,6 +14,7 @@ from remora.transport.base import (
     DEFAULT_TIMEOUT_S,
     CommandResult,
     CommandTimeout,
+    TargetLost,
     Transport,
     TransportError,
     check_command,
@@ -132,10 +133,16 @@ class SSHTransport(Transport):
         """
         transport = self._client.get_transport()
         if transport is None or not transport.is_active():
-            raise TransportError(f"connection to {self.target} is closed")
+            raise TargetLost(f"connection to {self.target} is closed")
         start = time.monotonic()
         deadline = start + timeout
-        channel = transport.open_session()
+        try:
+            channel = transport.open_session()
+        except paramiko.SSHException as exc:
+            if not transport.is_active():
+                raise TargetLost(f"connection to {self.target} was lost") from exc
+            # Still connected, but the server refused one more session (MaxSessions).
+            raise TransportError(f"{self.target} refused a new session: {exc}") from exc
         try:
             channel.exec_command(command)
             out, err = bytearray(), bytearray()
@@ -153,6 +160,11 @@ class SSHTransport(Transport):
                 if len(out) > max_output or len(err) > max_output:
                     raise TransportError(f"command produced more than {max_output} bytes of output")
             exit_code = channel.recv_exit_status()
+            # A channel closed by a dropped connection has no exit status, so paramiko
+            # reports -1. Without this check it would read as a failed command, and to
+            # read_file as a missing file: a lost target passed off as a quiet one.
+            if exit_code == -1 and not transport.is_active():
+                raise TargetLost(f"connection to {self.target} was lost mid-command")
         finally:
             channel.close()
         return exit_code, bytes(out), bytes(err), time.monotonic() - start

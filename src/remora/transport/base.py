@@ -45,6 +45,15 @@ class TransportError(Exception):
     """The command or file read could not be carried out at all."""
 
 
+class TargetLost(TransportError):
+    """The connection to the target is gone, so nothing more can be read from it.
+
+    Every other TransportError is about one command or one file. This one is about
+    the whole target: a scan stops on it instead of recording every remaining probe
+    as "not checked", because a dropped connection says nothing about the target.
+    """
+
+
 class CommandTimeout(TransportError):
     """The command ran longer than its timeout and was abandoned."""
 

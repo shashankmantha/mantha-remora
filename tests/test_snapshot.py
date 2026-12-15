@@ -41,7 +41,7 @@ def snapshot_for(fixture: str | None) -> Snapshot:
         started_at=T0,
         finished_at=T0 + timedelta(seconds=2),
         probes={"os": outcome},
-        os=section,
+        sections={} if section is None else {"os": section},
     )
 
 
@@ -166,7 +166,7 @@ def test_non_utc_timestamp_keeps_its_instant() -> None:
         started_at=T0.astimezone(pacific),
         finished_at=T0,
         probes={},
-        os=None,
+        sections={},
     )
     assert loads(dumps(snapshot)).started_at == T0
 
@@ -175,3 +175,47 @@ def test_snapshot_is_immutable() -> None:
     snapshot = snapshot_for("debian-13")
     with pytest.raises(ValidationError):
         snapshot.target = "elsewhere"  # type: ignore[misc]
+
+
+def test_new_snapshot_refuses_an_unknown_section() -> None:
+    with pytest.raises(ValueError, match="no snapshot section named ssh"):
+        new_snapshot(
+            "local",
+            started_at=T0,
+            finished_at=T0,
+            probes={"ssh": ProbeOutcome(status=ProbeStatus.OK)},
+            sections={},
+        )
+
+
+def test_new_snapshot_refuses_ok_without_a_section() -> None:
+    with pytest.raises(ValueError, match="disagree for os"):
+        new_snapshot(
+            "local",
+            started_at=T0,
+            finished_at=T0,
+            probes={"os": ProbeOutcome(status=ProbeStatus.OK)},
+            sections={},
+        )
+
+
+def test_new_snapshot_refuses_a_section_that_was_not_checked() -> None:
+    section = snapshot_for("debian-13").os
+    assert section is not None
+    with pytest.raises(ValueError, match="disagree for os"):
+        new_snapshot(
+            "local",
+            started_at=T0,
+            finished_at=T0,
+            probes={"os": ProbeOutcome(status=ProbeStatus.NOT_CHECKED, reason="x")},
+            sections={"os": section},
+        )
+
+
+def test_new_snapshot_refuses_a_header_field_as_a_section() -> None:
+    section = snapshot_for("debian-13").os
+    assert section is not None
+    with pytest.raises(ValueError, match="no snapshot section named target"):
+        new_snapshot(
+            "local", started_at=T0, finished_at=T0, probes={}, sections={"target": section}
+        )

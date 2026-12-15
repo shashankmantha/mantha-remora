@@ -8,6 +8,9 @@ The probe also sorts the distribution into a *family*. Later probes and rules us
 the family, not the exact distribution, to pick the right package manager, firewall
 and file paths: Ubuntu and Debian are both `debian`; Rocky, RHEL, Alma, CentOS and
 Fedora are all `rhel`.
+
+`OSProbe` is the registered probe: it runs `probe_os` and turns its result into the
+snapshot's `os` section, or into "not checked" when there is no os-release to read.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
+from remora.probes.base import NotChecked, Probe, ProbeContext
 from remora.snapshot import (
     Confidence,
     OptionalStrFact,
@@ -25,6 +29,7 @@ from remora.snapshot import (
     StrFact,
     StrListFact,
     StrMapFact,
+    now,
 )
 from remora.transport import Transport
 
@@ -121,7 +126,7 @@ def os_info_from_fields(fields: dict[str, str], source: str) -> OSInfo:
 def probe_os(transport: Transport) -> OSInfo | None:
     """Fingerprint the target's distribution. Returns None if no os-release file exists.
 
-    None means "not checked", never a guess: later commits report it that way.
+    None means "not checked", never a guess: `OSProbe` reports it that way.
     TransportError from the transport (connection lost, file too large) propagates.
     """
     for path in OS_RELEASE_PATHS:
@@ -178,3 +183,16 @@ def os_facts(info: OSInfo, collected_at: datetime) -> OSFacts:
             value=dict(info.fields), confidence=observed, source=source, collected_at=at
         ),
     )
+
+
+class OSProbe(Probe):
+    """The registered OS probe: fills the snapshot's `os` section."""
+
+    name = "os"
+    section = OSFacts
+
+    def collect(self, ctx: ProbeContext) -> OSFacts:
+        info = probe_os(ctx.transport)
+        if info is None:
+            raise NotChecked(f"no readable {' or '.join(OS_RELEASE_PATHS)}")
+        return os_facts(info, now())

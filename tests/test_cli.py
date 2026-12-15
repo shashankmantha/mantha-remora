@@ -9,7 +9,7 @@ from fakes import FakeTransport, os_release
 from remora import __version__, cli
 from remora.cli import app
 from remora.snapshot import loads
-from remora.transport import TransportError
+from remora.transport import TargetLost, TransportError
 
 runner = CliRunner()
 
@@ -104,8 +104,8 @@ def test_scan_ssh_connection_failure_exits_2(monkeypatch: pytest.MonkeyPatch) ->
     assert "cannot connect" in result.stderr
 
 
-def test_read_failure_mid_scan_exits_2(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = FakeTransport({"/etc/os-release": TransportError("connection lost")})
+def test_connection_lost_mid_scan_exits_2(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeTransport({"/etc/os-release": TargetLost("connection lost")})
     monkeypatch.setattr(cli, "LocalTransport", lambda: fake)
     result = runner.invoke(app, ["scan", "local"])
     assert result.exit_code == 2
@@ -192,8 +192,10 @@ def test_out_write_failure_exits_3(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     assert list(tmp_path.iterdir()) == []  # the temp file was cleaned up
 
 
-def test_no_snapshot_when_the_target_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    fake = FakeTransport({"/etc/os-release": TransportError("connection lost")})
+def test_no_snapshot_when_the_target_is_lost(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeTransport({"/etc/os-release": TargetLost("connection lost")})
     monkeypatch.setattr(cli, "LocalTransport", lambda: fake)
     out = tmp_path / "vm1.json"
     result = runner.invoke(app, ["scan", "local", "--out", str(out)])
@@ -206,3 +208,26 @@ def test_scan_local_out_on_this_machine(tmp_path: Path) -> None:
     result = runner.invoke(app, ["scan", "local", "--out", str(out)])
     assert result.exit_code == 0
     assert loads(out.read_text()).target == "local"
+
+
+def test_unreadable_os_release_is_not_checked_not_fatal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    error = TransportError("/etc/os-release is larger than 1048576 bytes")
+    monkeypatch.setattr(cli, "LocalTransport", lambda: FakeTransport({"/etc/os-release": error}))
+    out = tmp_path / "vm1.json"
+    result = runner.invoke(app, ["scan", "local", "--out", str(out)])
+    assert result.exit_code == 0
+    assert "os: not checked" in result.stdout
+    assert "larger than" in result.stdout
+    outcome = loads(out.read_text()).probes["os"]
+    assert outcome.reason == "/etc/os-release is larger than 1048576 bytes"
+
+
+def test_text_from_the_target_is_not_rich_markup(monkeypatch: pytest.MonkeyPatch) -> None:
+    hostile = b'ID=ubuntu\nPRETTY_NAME="[bold red]Totally Ubuntu[/bold red]"\n'
+    fake = FakeTransport({"/etc/os-release": hostile}, target="local")
+    monkeypatch.setattr(cli, "LocalTransport", lambda: fake)
+    result = runner.invoke(app, ["scan", "local"])
+    assert result.exit_code == 0
+    assert "[bold red]Totally Ubuntu[/bold red]" in result.stdout

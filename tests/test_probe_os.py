@@ -1,7 +1,8 @@
 import pytest
 
 from fakes import FakeTransport, os_release
-from remora.probes.os import family_of, parse_os_release, probe_os
+from remora.probes.base import NotChecked, ProbeContext
+from remora.probes.os import OSProbe, family_of, parse_os_release, probe_os
 from remora.transport import TransportError
 
 
@@ -106,3 +107,18 @@ def test_invalid_utf8_does_not_crash() -> None:
     info = probe_os(FakeTransport({"/etc/os-release": b'ID=ubuntu\nNAME="Ub\xffuntu"\n'}))
     assert info is not None
     assert info.id == "ubuntu"
+
+
+def test_os_probe_returns_the_os_section() -> None:
+    ctx = ProbeContext(FakeTransport({"/etc/os-release": os_release("debian-13")}), {})
+    facts = OSProbe().collect(ctx)
+    assert facts.id.value == "debian"
+    assert facts.family.value == "debian"
+    assert facts.id.source.location == "/etc/os-release"
+
+
+def test_os_probe_without_os_release_is_not_checked() -> None:
+    ctx = ProbeContext(FakeTransport({}), {})
+    with pytest.raises(NotChecked) as caught:
+        OSProbe().collect(ctx)
+    assert caught.value.reason == "no readable /etc/os-release or /usr/lib/os-release"

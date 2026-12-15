@@ -1,14 +1,17 @@
 """Command-line entry point for remora.
 
 `remora scan local` checks the machine remora runs on; `remora scan ssh HOST` checks
-another machine over SSH. For now a scan only fingerprints the OS; later commits add
-the other probes, the rules and the report. `--out FILE` also saves the scan as a
-snapshot (see `remora.snapshot`), the JSON that rules, reports and Atoll read.
+another machine over SSH. A scan runs every registered probe (`remora.probes.registry`;
+for now only the OS fingerprint) and prints what each found. A probe that could not
+check its area is shown as "not checked" with the reason, and the scan goes on.
+`--out FILE` also saves the scan as a snapshot (see `remora.snapshot`), the JSON that
+rules, reports and Atoll read. Later commits add the rules and the report.
 Commands such as `explain` and `rules` are added in later commits, each as its own
 function here.
 
-Exit codes: 0 the scan ran; 2 the target could not be reached or read (Typer also
-uses 2 for bad command-line usage); 3 the snapshot could not be written. Exit code 1
+Exit codes: 0 the scan ran, even if some probes could not check; 2 the target could
+not be reached, or the connection was lost mid-scan (Typer also uses 2 for bad
+command-line usage); 3 the snapshot could not be written. Exit code 1
 is kept for "findings at or above --fail-on", which a later commit adds.
 """
 
@@ -19,12 +22,13 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from remora import __version__
-from remora.probes.os import OS_RELEASE_PATHS, OSInfo, os_facts, probe_os
-from remora.snapshot import ProbeOutcome, ProbeStatus, Snapshot, dumps, new_snapshot, now
-from remora.transport import LocalTransport, SSHTransport, Transport, TransportError
+from remora.scan import run_scan
+from remora.snapshot import OSFacts, ProbeStatus, Snapshot, dumps
+from remora.transport import LocalTransport, SSHTransport, TargetLost, Transport, TransportError
 
 EXIT_TARGET_ERROR = 2
 EXIT_OUTPUT_ERROR = 3
@@ -131,34 +135,19 @@ def _check_out(out: Path | None) -> None:
 
 
 def _scan(transport: Transport, out: Path | None = None) -> None:
-    """Run the probes against one target, print what they found, optionally save it."""
-    started_at = now()
+    """Run the probes against one target, print what they found, optionally save it.
+
+    What is printed is rendered from the snapshot, so the screen and `--out` agree.
+    """
     with transport:
         try:
-            info = probe_os(transport)
-        except TransportError as exc:
-            err_console.print(f"[red]error:[/red] {transport.target}: {exc}")
+            snapshot = run_scan(transport)
+        except TargetLost as exc:
+            err_console.print(f"[red]error:[/red] {escape(transport.target)}: {escape(str(exc))}")
             raise typer.Exit(EXIT_TARGET_ERROR) from exc
-        collected_at = now()
-    _print_os(transport.target, info)
-    if out is None:
-        return
-
-    if info is None:
-        paths = " or ".join(OS_RELEASE_PATHS)
-        outcome = ProbeOutcome(status=ProbeStatus.NOT_CHECKED, reason=f"no readable {paths}")
-        os_section = None
-    else:
-        outcome = ProbeOutcome(status=ProbeStatus.OK)
-        os_section = os_facts(info, collected_at)
-    snapshot = new_snapshot(
-        transport.target,
-        started_at=started_at,
-        finished_at=now(),
-        probes={"os": outcome},
-        os=os_section,
-    )
-    _write_snapshot(snapshot, out)
+    _print_snapshot(snapshot)
+    if out is not None:
+        _write_snapshot(snapshot, out)
 
 
 def _write_snapshot(snapshot: Snapshot, out: Path) -> None:
@@ -178,20 +167,30 @@ def _write_snapshot(snapshot: Snapshot, out: Path) -> None:
     err_console.print(f"Snapshot saved to {out}")
 
 
-def _print_os(target: str, info: OSInfo | None) -> None:
-    console.print(f"[bold]Target[/bold]  {target}")
-    if info is None:
-        paths = " or ".join(OS_RELEASE_PATHS)
-        console.print(f"[yellow]OS: not checked[/yellow] (no readable {paths})")
-        return
+def _print_snapshot(snapshot: Snapshot) -> None:
+    """Print each section that was checked, then each probe that was not, with why.
+
+    Everything read from the target is escaped: a crafted os-release must not be
+    able to inject Rich markup (links, styles) into the report.
+    """
+    console.print(f"[bold]Target[/bold]  {escape(snapshot.target)}")
+    if snapshot.os is not None:
+        _print_os(snapshot.os)
+    for name, outcome in snapshot.probes.items():
+        if outcome.status is ProbeStatus.NOT_CHECKED:
+            reason = escape(outcome.reason or "no reason given")
+            console.print(f"[yellow]{escape(name)}: not checked[/yellow] ({reason})")
+
+
+def _print_os(facts: OSFacts) -> None:
     table = Table(show_header=False, box=None, pad_edge=False)
     table.add_column(style="bold")
     table.add_column()
-    table.add_row("OS", info.pretty_name)
-    table.add_row("ID", info.id)
-    table.add_row("Version", info.version_id or "-")
-    if info.version_codename:
-        table.add_row("Codename", info.version_codename)
-    table.add_row("Family", info.family)
-    table.add_row("Source", info.source)
+    table.add_row("OS", escape(facts.pretty_name.value))
+    table.add_row("ID", escape(facts.id.value))
+    table.add_row("Version", escape(facts.version_id.value or "-"))
+    if facts.version_codename.value:
+        table.add_row("Codename", escape(facts.version_codename.value))
+    table.add_row("Family", escape(facts.family.value))
+    table.add_row("Source", escape(facts.id.source.location))
     console.print(table)
