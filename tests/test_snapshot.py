@@ -178,12 +178,12 @@ def test_snapshot_is_immutable() -> None:
 
 
 def test_new_snapshot_refuses_an_unknown_section() -> None:
-    with pytest.raises(ValueError, match="no snapshot section named ssh"):
+    with pytest.raises(ValueError, match="no snapshot section named nonsense"):
         new_snapshot(
             "local",
             started_at=T0,
             finished_at=T0,
-            probes={"ssh": ProbeOutcome(status=ProbeStatus.OK)},
+            probes={"nonsense": ProbeOutcome(status=ProbeStatus.OK)},
             sections={},
         )
 

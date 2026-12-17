@@ -1,6 +1,34 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "BoolFact": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "title": "Value",
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "collected_at": {
+          "format": "date-time",
+          "title": "Collected At",
+          "type": "string"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        }
+      },
+      "required": [
+        "value",
+        "source",
+        "collected_at",
+        "confidence"
+      ],
+      "title": "BoolFact",
+      "type": "object"
+    },
     "Confidence": {
       "description": "How a fact's value was arrived at.",
       "enum": [
@@ -123,6 +151,50 @@
       ],
       "title": "ProbeStatus",
       "type": "string"
+    },
+    "SSHFacts": {
+      "additionalProperties": false,
+      "description": "The `ssh` section: the OpenSSH server's settings, from `sshd -T` or its config files.\n\nEach setting is OBSERVED when `sshd -T` printed it, DERIVED when remora worked it\nout from the config files, and ASSUMED when the files were silent and OpenSSH's\ndefault was used. Neither way applies Match blocks; `match_blocks` lists them.",
+      "properties": {
+        "effective": {
+          "$ref": "#/$defs/BoolFact",
+          "description": "True when `settings` came from `sshd -T`, false when from the files."
+        },
+        "effective_error": {
+          "$ref": "#/$defs/OptionalStrFact",
+          "description": "Why `sshd -T` could not be used, or null when it was."
+        },
+        "settings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/StrListFact"
+          },
+          "description": "Global settings by lowercase keyword. Each value holds one entry per line `sshd -T` prints, so `AllowUsers a b` is two entries.",
+          "title": "Settings",
+          "type": "object"
+        },
+        "config_files": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "Config files read, in the order sshd reads them."
+        },
+        "unread": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "Config files, or Include patterns, sshd would read but remora could not. Any of them could change a setting."
+        },
+        "match_blocks": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "The criteria of each Match block. Their settings are not in `settings`."
+        }
+      },
+      "required": [
+        "effective",
+        "effective_error",
+        "settings",
+        "config_files",
+        "unread",
+        "match_blocks"
+      ],
+      "title": "SSHFacts",
+      "type": "object"
     },
     "Source": {
       "additionalProperties": false,
@@ -281,6 +353,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/OSFacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "ssh": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SSHFacts"
         },
         {
           "type": "null"

@@ -1,9 +1,10 @@
 """Command-line entry point for remora.
 
 `remora scan local` checks the machine remora runs on; `remora scan ssh HOST` checks
-another machine over SSH. A scan runs every registered probe (`remora.probes.registry`;
-for now only the OS fingerprint) and prints what each found. A probe that could not
-check its area is shown as "not checked" with the reason, and the scan goes on.
+another machine over SSH. A scan runs every registered probe (`remora.probes.registry`:
+for now the OS fingerprint and the SSH server config) and prints what each found. A
+probe that could not check its area is shown as "not checked" with the reason, and the
+scan goes on.
 `--out FILE` also saves the scan as a snapshot (see `remora.snapshot`), the JSON that
 rules, reports and Atoll read. Later commits add the rules and the report.
 Commands such as `explain` and `rules` are added in later commits, each as its own
@@ -27,11 +28,22 @@ from rich.table import Table
 
 from remora import __version__
 from remora.scan import run_scan
-from remora.snapshot import OSFacts, ProbeStatus, Snapshot, dumps
+from remora.snapshot import Confidence, OSFacts, ProbeStatus, Snapshot, SSHFacts, dumps
 from remora.transport import LocalTransport, SSHTransport, TargetLost, Transport, TransportError
 
 EXIT_TARGET_ERROR = 2
 EXIT_OUTPUT_ERROR = 3
+
+# The SSH settings the scan prints. The snapshot holds all of them.
+SSH_SHOWN: tuple[str, ...] = (
+    "port",
+    "permitrootlogin",
+    "passwordauthentication",
+    "kbdinteractiveauthentication",
+    "pubkeyauthentication",
+    "permitemptypasswords",
+    "x11forwarding",
+)
 
 app = typer.Typer(
     name="remora",
@@ -176,6 +188,8 @@ def _print_snapshot(snapshot: Snapshot) -> None:
     console.print(f"[bold]Target[/bold]  {escape(snapshot.target)}")
     if snapshot.os is not None:
         _print_os(snapshot.os)
+    if snapshot.ssh is not None:
+        _print_ssh(snapshot.ssh)
     for name, outcome in snapshot.probes.items():
         if outcome.status is ProbeStatus.NOT_CHECKED:
             reason = escape(outcome.reason or "no reason given")
@@ -194,3 +208,31 @@ def _print_os(facts: OSFacts) -> None:
     table.add_row("Family", escape(facts.family.value))
     table.add_row("Source", escape(facts.id.source.location))
     console.print(table)
+
+
+def _print_ssh(facts: SSHFacts) -> None:
+    """Print where the SSH settings came from, the main ones, and any gaps."""
+    console.print()
+    if facts.effective.value:
+        console.print("[bold]SSH server[/bold]  settings from sshd -T")
+    else:
+        why = escape(facts.effective_error.value or "unknown error")
+        console.print(f"[bold]SSH server[/bold]  settings from config files (sshd -T: {why})")
+    table = Table(show_header=False, box=None, pad_edge=False)
+    table.add_column(style="bold")
+    table.add_column()
+    for keyword in SSH_SHOWN:
+        fact = facts.settings.get(keyword)
+        if fact is None:
+            table.add_row(keyword, "[dim]unknown[/dim]")
+            continue
+        value = escape(", ".join(fact.value))
+        if fact.confidence is Confidence.ASSUMED:
+            value += " [dim](default)[/dim]"
+        table.add_row(keyword, value)
+    console.print(table)
+    for path in facts.unread.value:
+        console.print(f"[yellow]Not readable, may change these:[/yellow] {escape(path)}")
+    if facts.match_blocks.value:
+        count = len(facts.match_blocks.value)
+        console.print(f"[yellow]{count} Match block(s); their settings are not shown[/yellow]")

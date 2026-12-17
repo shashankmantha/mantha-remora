@@ -3,6 +3,7 @@ import shlex
 import pytest
 
 from remora.transport.base import (
+    EXACT_ARGUMENTS,
     READ_ONLY_COMMANDS,
     CommandNotAllowed,
     CommandResult,
@@ -54,3 +55,30 @@ def test_result_ok_reflects_exit_code() -> None:
     failed = CommandResult(("id",), 1, "", "", 0.0)
     assert passed.ok
     assert not failed.ok
+
+
+def test_sshd_only_as_sshd_t() -> None:
+    assert check_command(["sshd", "-T"]) == ("sshd", "-T")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["sshd"],  # starts a server
+        ["sshd", "-D"],
+        ["sshd", "-T", "-f", "/tmp/evil_config"],
+        ["sshd", "-t"],
+    ],
+)
+def test_sshd_with_other_arguments_is_refused(argv: list[str]) -> None:
+    with pytest.raises(CommandNotAllowed, match="may only run as 'sshd -T'"):
+        check_command(argv)
+
+
+def test_exact_argument_programs_are_on_the_allowlist() -> None:
+    assert set(EXACT_ARGUMENTS) <= READ_ONLY_COMMANDS
+
+
+def test_exact_arguments_cannot_be_changed_at_runtime() -> None:
+    with pytest.raises(TypeError):
+        EXACT_ARGUMENTS["rm"] = frozenset()  # type: ignore[index]

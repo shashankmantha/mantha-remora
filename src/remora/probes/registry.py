@@ -7,5 +7,6 @@ here and adding its section to `remora.snapshot.Snapshot` (a schema change);
 
 from remora.probes.base import Registry
 from remora.probes.os import OSProbe
+from remora.probes.ssh import SSHProbe
 
-DEFAULT_REGISTRY = Registry([OSProbe()])
+DEFAULT_REGISTRY = Registry([OSProbe(), SSHProbe()])

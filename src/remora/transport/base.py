@@ -5,17 +5,17 @@ Probes never talk to subprocess or SSH directly. They get a `Transport` and call
 and later against a disk image.
 
 Read-only is enforced here, not just promised: `run()` refuses any program that is
-not on `READ_ONLY_COMMANDS`. Adding a program to that set is a deliberate, reviewed
-change.
+not on `READ_ONLY_COMMANDS`, and a program on `EXACT_ARGUMENTS` with any arguments
+but the ones listed there. Adding to either is a deliberate, reviewed change.
 """
 
 from __future__ import annotations
 
 import shlex
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from types import TracebackType
+from types import MappingProxyType, TracebackType
 from typing import Self
 
 # Programs remora may run on a target. Every entry must be unable to change the
@@ -25,7 +25,18 @@ READ_ONLY_COMMANDS: frozenset[str] = frozenset(
         "cat",
         "head",
         "id",
+        "ls",
+        "sshd",
         "uname",
+    }
+)
+
+# Programs that are read-only only when called one particular way, and the exact
+# argument lists they may run with. Anything else is refused. `sshd -T` prints the
+# server's effective settings and exits; `sshd` with no arguments starts a server.
+EXACT_ARGUMENTS: Mapping[str, frozenset[tuple[str, ...]]] = MappingProxyType(
+    {
+        "sshd": frozenset({("-T",)}),
     }
 )
 
@@ -81,7 +92,8 @@ def check_command(argv: Sequence[str]) -> tuple[str, ...]:
     """Validate a command before it runs, and return it as a tuple.
 
     The program must be a bare name on the read-only list. Paths are refused so
-    that `/tmp/cat` can never pass as `cat`.
+    that `/tmp/cat` can never pass as `cat`. A program on `EXACT_ARGUMENTS` must
+    also have exactly one of its listed argument lists.
     """
     if not argv:
         raise CommandNotAllowed("empty command")
@@ -90,6 +102,10 @@ def check_command(argv: Sequence[str]) -> tuple[str, ...]:
         raise CommandNotAllowed(f"programs must be bare names, not paths: {program!r}")
     if program not in READ_ONLY_COMMANDS:
         raise CommandNotAllowed(f"{program!r} is not on the read-only command list")
+    allowed = EXACT_ARGUMENTS.get(program)
+    if allowed is not None and tuple(argv[1:]) not in allowed:
+        forms = " or ".join(repr(shlex.join((program, *args))) for args in sorted(allowed))
+        raise CommandNotAllowed(f"{program!r} may only run as {forms}")
     return tuple(argv)
 
 

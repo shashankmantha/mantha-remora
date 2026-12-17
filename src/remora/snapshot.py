@@ -7,6 +7,10 @@ is of it. A change to these models is a schema change and a remora release, neve
 quiet edit: `tests/test_snapshot.py` compares the models against the checked-in
 `schema/snapshot-v1.json` to catch that.
 
+Until v0.1.0 is released, new optional sections are still added to v1, since no
+released remora or Atoll reads it yet. From v0.1.0 on, v1 is frozen and any change
+means v2.
+
 Regenerate the checked-in schema after a deliberate change with:
 
     uv run python -m remora.snapshot > schema/snapshot-v1.json
@@ -90,6 +94,10 @@ class StrMapFact(Fact[dict[str, str]]):
     pass
 
 
+class BoolFact(Fact[bool]):
+    pass
+
+
 class ProbeStatus(StrEnum):
     OK = "ok"
     NOT_CHECKED = "not_checked"
@@ -115,6 +123,40 @@ class OSFacts(_Model):
     fields: StrMapFact = Field(description="Every key in the file, as parsed.")
 
 
+class SSHFacts(_Model):
+    """The `ssh` section: the OpenSSH server's settings, from `sshd -T` or its config files.
+
+    Each setting is OBSERVED when `sshd -T` printed it, DERIVED when remora worked it
+    out from the config files, and ASSUMED when the files were silent and OpenSSH's
+    default was used. Neither way applies Match blocks; `match_blocks` lists them.
+    """
+
+    effective: BoolFact = Field(
+        description="True when `settings` came from `sshd -T`, false when from the files."
+    )
+    effective_error: OptionalStrFact = Field(
+        description="Why `sshd -T` could not be used, or null when it was."
+    )
+    settings: dict[str, StrListFact] = Field(
+        description=(
+            "Global settings by lowercase keyword. Each value holds one entry per line "
+            "`sshd -T` prints, so `AllowUsers a b` is two entries."
+        )
+    )
+    config_files: StrListFact = Field(
+        description="Config files read, in the order sshd reads them."
+    )
+    unread: StrListFact = Field(
+        description=(
+            "Config files, or Include patterns, sshd would read but remora could not. "
+            "Any of them could change a setting."
+        )
+    )
+    match_blocks: StrListFact = Field(
+        description="The criteria of each Match block. Their settings are not in `settings`."
+    )
+
+
 class Snapshot(_Model):
     """Everything one scan learned about one target."""
 
@@ -134,6 +176,7 @@ class Snapshot(_Model):
         description="Every probe that ran, keyed by section name, and whether it checked."
     )
     os: OSFacts | None = None
+    ssh: SSHFacts | None = None
 
 
 # Every Snapshot field that is not one of these is a probe's section.

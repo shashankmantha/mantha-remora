@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from fakes import FakeTransport, os_release
+from fakes import FIXTURES, FakeTransport, machine, os_release, result
 from remora import __version__, cli
 from remora.cli import app
 from remora.snapshot import loads
@@ -231,3 +231,34 @@ def test_text_from_the_target_is_not_rich_markup(monkeypatch: pytest.MonkeyPatch
     result = runner.invoke(app, ["scan", "local"])
     assert result.exit_code == 0
     assert "[bold red]Totally Ubuntu[/bold red]" in result.stdout
+
+
+def test_scan_shows_ssh_settings_and_gaps(monkeypatch: pytest.MonkeyPatch) -> None:
+    files, commands = machine("ubuntu-26.04")
+    files["/etc/os-release"] = os_release("ubuntu-26.04")
+    del files["/etc/ssh/sshd_config.d/50-cloud-init.conf"]  # root-only, as cloud-init makes it
+    commands[("sshd", "-T")] = result(
+        ("sshd", "-T"), exit_code=1, stderr="sshd: no hostkeys available -- exiting.\n"
+    )
+    fake = FakeTransport(files, commands=commands, target="local")
+    monkeypatch.setattr(cli, "LocalTransport", lambda: fake)
+    out = runner.invoke(app, ["scan", "local"])
+    assert out.exit_code == 0
+    text = " ".join(out.stdout.split())  # Rich wraps long lines
+    assert "settings from config files (sshd -T: exit code 1: sshd: no hostkeys" in text
+    assert "kbdinteractiveauthentication no" in text
+    assert "passwordauthentication yes (default)" in text
+    assert "Not readable, may change these: /etc/ssh/sshd_config.d/50-cloud-init.conf" in text
+
+
+def test_scan_shows_effective_ssh_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    files, commands = machine("ubuntu-26.04")
+    sshd_t = (FIXTURES / "sshd-T" / "ubuntu-26.04").read_text()
+    commands[("sshd", "-T")] = result(("sshd", "-T"), sshd_t)
+    fake = FakeTransport(files, commands=commands, target="local")
+    monkeypatch.setattr(cli, "LocalTransport", lambda: fake)
+    out = runner.invoke(app, ["scan", "local"])
+    assert out.exit_code == 0
+    assert "settings from sshd -T" in out.stdout
+    assert "(default)" not in out.stdout
+    assert "Not readable" not in out.stdout
