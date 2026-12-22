@@ -5,8 +5,10 @@ here and adding its section to `remora.snapshot.Snapshot` (a schema change);
 `tests/test_probe_registry.py` fails if the two disagree.
 """
 
+from remora.probes.accounts import AccountsProbe
 from remora.probes.base import Registry
+from remora.probes.kernel import KernelProbe
 from remora.probes.os import OSProbe
 from remora.probes.ssh import SSHProbe
 
-DEFAULT_REGISTRY = Registry([OSProbe(), SSHProbe()])
+DEFAULT_REGISTRY = Registry([OSProbe(), SSHProbe(), AccountsProbe(), KernelProbe()])

@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from remora.probes.base import NotChecked, Probe, ProbeContext
+from remora.probes.listing import list_dir
 from remora.snapshot import (
     BoolFact,
     Confidence,
@@ -316,7 +317,7 @@ class _Walk:
         if depth > MAX_INCLUDE_DEPTH or _GLOB_CHARS.intersection(directory):
             self.found.unread.append(pattern)
             return
-        entries = self.list_dir(directory)
+        entries = list_dir(self.transport, directory)
         if entries is None:
             self.found.unread.append(pattern)
             return
@@ -326,20 +327,6 @@ class _Walk:
                 continue
             if fnmatch.fnmatchcase(entry, name):
                 self.read(f"{directory.rstrip('/')}/{entry}", in_match=in_match, depth=depth)
-
-    def list_dir(self, directory: str) -> list[str] | None:
-        """Names in a directory; [] if it does not exist; None if it cannot be listed."""
-        try:
-            result = self.transport.run(("ls", "-1A", "--", directory))
-        except TargetLost:
-            raise
-        except TransportError:
-            return None
-        if result.ok:
-            return [line for line in result.stdout.splitlines() if line]
-        if "No such file or directory" in result.stderr:
-            return []
-        return None
 
     def set(self, keyword: str, args: list[str], path: str) -> None:
         values = [_normalize(keyword, arg) for arg in args]

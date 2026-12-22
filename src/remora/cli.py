@@ -2,9 +2,9 @@
 
 `remora scan local` checks the machine remora runs on; `remora scan ssh HOST` checks
 another machine over SSH. A scan runs every registered probe (`remora.probes.registry`:
-for now the OS fingerprint and the SSH server config) and prints what each found. A
-probe that could not check its area is shown as "not checked" with the reason, and the
-scan goes on.
+for now the OS fingerprint, the SSH server config, the local accounts and the kernel
+settings) and prints what each found. A probe that could not check its area is shown as
+"not checked" with the reason, and the scan goes on.
 `--out FILE` also saves the scan as a snapshot (see `remora.snapshot`), the JSON that
 rules, reports and Atoll read. Later commits add the rules and the report.
 Commands such as `explain` and `rules` are added in later commits, each as its own
@@ -18,6 +18,7 @@ is kept for "findings at or above --fail-on", which a later commit adds.
 
 import os
 import tempfile
+from collections import Counter
 from pathlib import Path
 from typing import Annotated
 
@@ -28,7 +29,16 @@ from rich.table import Table
 
 from remora import __version__
 from remora.scan import run_scan
-from remora.snapshot import Confidence, OSFacts, ProbeStatus, Snapshot, SSHFacts, dumps
+from remora.snapshot import (
+    AccountsFacts,
+    Confidence,
+    KernelFacts,
+    OSFacts,
+    ProbeStatus,
+    Snapshot,
+    SSHFacts,
+    dumps,
+)
 from remora.transport import LocalTransport, SSHTransport, TargetLost, Transport, TransportError
 
 EXIT_TARGET_ERROR = 2
@@ -43,6 +53,18 @@ SSH_SHOWN: tuple[str, ...] = (
     "pubkeyauthentication",
     "permitemptypasswords",
     "x11forwarding",
+)
+
+# The sysctls the scan prints. The snapshot holds all of them.
+SYSCTLS_SHOWN: tuple[str, ...] = (
+    "kernel.randomize_va_space",
+    "kernel.kptr_restrict",
+    "kernel.dmesg_restrict",
+    "kernel.unprivileged_bpf_disabled",
+    "kernel.yama.ptrace_scope",
+    "fs.suid_dumpable",
+    "net.ipv4.ip_forward",
+    "net.ipv4.tcp_syncookies",
 )
 
 app = typer.Typer(
@@ -190,6 +212,10 @@ def _print_snapshot(snapshot: Snapshot) -> None:
         _print_os(snapshot.os)
     if snapshot.ssh is not None:
         _print_ssh(snapshot.ssh)
+    if snapshot.accounts is not None:
+        _print_accounts(snapshot.accounts)
+    if snapshot.kernel is not None:
+        _print_kernel(snapshot.kernel)
     for name, outcome in snapshot.probes.items():
         if outcome.status is ProbeStatus.NOT_CHECKED:
             reason = escape(outcome.reason or "no reason given")
@@ -236,3 +262,53 @@ def _print_ssh(facts: SSHFacts) -> None:
     if facts.match_blocks.value:
         count = len(facts.match_blocks.value)
         console.print(f"[yellow]{count} Match block(s); their settings are not shown[/yellow]")
+
+
+def _print_accounts(facts: AccountsFacts) -> None:
+    """Print who is root, which passwords are empty, the hash schemes, and any gaps."""
+    unknown = len(facts.unknown_passwords.value)
+    empty = escape(", ".join(facts.empty_passwords.value))
+    if not empty:
+        # With passwords unseen, "none" would read as a pass.
+        empty = "[dim]unknown[/dim]" if unknown else "none"
+    schemes = Counter(fact.value for fact in facts.hash_schemes.values())
+    listed = ", ".join(f"{name} ({count})" for name, count in sorted(schemes.items()))
+    console.print()
+    console.print(f"[bold]Accounts[/bold]  {len(facts.accounts.value)} in /etc/passwd")
+    table = Table(show_header=False, box=None, pad_edge=False)
+    table.add_column(style="bold")
+    table.add_column()
+    table.add_row("UID 0", escape(", ".join(facts.uid0.value)) or "none")
+    table.add_row("Empty password", empty)
+    table.add_row("Hash schemes", listed or ("[dim]unknown[/dim]" if unknown else "none"))
+    console.print(table)
+    for path in facts.unread.value:
+        console.print(
+            f"[yellow]Not readable:[/yellow] {escape(path)} ({unknown} password(s) not checked)"
+        )
+    if facts.unparsed.value:
+        where = escape(", ".join(facts.unparsed.value))
+        console.print(f"[yellow]Not a local account line:[/yellow] {where}")
+
+
+def _print_kernel(facts: KernelFacts) -> None:
+    """Print the kernel release, the main hardening sysctls, and any gaps."""
+    console.print()
+    console.print(
+        f"[bold]Kernel[/bold]  {escape(facts.release.value)}, {len(facts.sysctls)} sysctls read"
+    )
+    table = Table(show_header=False, box=None, pad_edge=False)
+    table.add_column(style="bold")
+    table.add_column()
+    for name in SYSCTLS_SHOWN:
+        fact = facts.sysctls.get(name)
+        if fact is not None:
+            table.add_row(name, escape(fact.value))
+        elif name in facts.absent.value:
+            table.add_row(name, "[dim]not in this kernel[/dim]")
+        else:
+            table.add_row(name, "[dim]unknown[/dim]")
+    console.print(table)
+    if facts.unread.value:
+        listed = escape(", ".join(facts.unread.value))
+        console.print(f"[yellow]Not readable:[/yellow] {listed}")

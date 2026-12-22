@@ -98,6 +98,24 @@ class BoolFact(Fact[bool]):
     pass
 
 
+class Account(_Model):
+    """One line of /etc/passwd, without its password field or its comment field.
+
+    The comment (GECOS) often holds a person's real name and phone number, which no
+    check needs, so it is not collected.
+    """
+
+    name: str
+    uid: int
+    gid: int
+    home: str
+    shell: str = Field(description="Empty means the system default, /bin/sh.")
+
+
+class AccountListFact(Fact[tuple[Account, ...]]):
+    pass
+
+
 class ProbeStatus(StrEnum):
     OK = "ok"
     NOT_CHECKED = "not_checked"
@@ -157,6 +175,63 @@ class SSHFacts(_Model):
     )
 
 
+class AccountsFacts(_Model):
+    """The `accounts` section: local accounts and the state of their passwords.
+
+    Never holds a password hash, only the name of its scheme. Accounts whose password
+    remora could not see are in `unknown_passwords`, and in neither `passwords` nor
+    `empty_passwords`: a rule must not pass while that list has entries.
+    """
+
+    accounts: AccountListFact = Field(description="Every account in /etc/passwd, in file order.")
+    uid0: StrListFact = Field(description="Names of accounts with UID 0. Each one is root.")
+    passwords: dict[str, StrFact] = Field(
+        description=(
+            "Password status by account name: `set`, `empty` (no password needed), `locked` "
+            "(no password can match), or `missing` (/etc/shadow has no line for it)."
+        )
+    )
+    hash_schemes: dict[str, StrFact] = Field(
+        description=(
+            "crypt(5) scheme by account name, such as `yescrypt`, for each account with a "
+            "hash, locked ones included. `unknown` is a hash remora does not recognize."
+        )
+    )
+    empty_passwords: StrListFact = Field(description="Names of accounts whose status is `empty`.")
+    unknown_passwords: StrListFact = Field(
+        description="Names of accounts whose password is in a file remora could not read."
+    )
+    unread: StrListFact = Field(
+        description="Account files that are missing or that remora could not read."
+    )
+    unparsed: StrListFact = Field(
+        description="Lines that are not a local account, as `path:line`. NIS lines land here."
+    )
+
+
+class KernelFacts(_Model):
+    """The `kernel` section: the running kernel, and the hardening sysctls in force.
+
+    Every sysctl remora looks for is in exactly one of `sysctls`, `absent` and
+    `unread`. A rule must not pass on one that is in `unread`.
+    """
+
+    release: StrFact = Field(description="What `uname -r` prints, such as `6.8.0-45-generic`.")
+    version: OptionalStrFact = Field(
+        description="What `uname -v` prints: the build number and date. Null if unreadable."
+    )
+    sysctls: dict[str, StrFact] = Field(
+        description=(
+            "Running values by dotted name, such as `kernel.kptr_restrict`, as text. "
+            "Not what /etc/sysctl.d would set at the next boot."
+        )
+    )
+    absent: StrListFact = Field(description="Sysctls this kernel does not have.")
+    unread: StrListFact = Field(
+        description="Sysctls remora could not read. Some are readable by root only."
+    )
+
+
 class Snapshot(_Model):
     """Everything one scan learned about one target."""
 
@@ -177,6 +252,8 @@ class Snapshot(_Model):
     )
     os: OSFacts | None = None
     ssh: SSHFacts | None = None
+    accounts: AccountsFacts | None = None
+    kernel: KernelFacts | None = None
 
 
 # Every Snapshot field that is not one of these is a probe's section.

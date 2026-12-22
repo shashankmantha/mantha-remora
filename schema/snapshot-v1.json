@@ -1,6 +1,131 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "Account": {
+      "additionalProperties": false,
+      "description": "One line of /etc/passwd, without its password field or its comment field.\n\nThe comment (GECOS) often holds a person's real name and phone number, which no\ncheck needs, so it is not collected.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "uid": {
+          "title": "Uid",
+          "type": "integer"
+        },
+        "gid": {
+          "title": "Gid",
+          "type": "integer"
+        },
+        "home": {
+          "title": "Home",
+          "type": "string"
+        },
+        "shell": {
+          "description": "Empty means the system default, /bin/sh.",
+          "title": "Shell",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "uid",
+        "gid",
+        "home",
+        "shell"
+      ],
+      "title": "Account",
+      "type": "object"
+    },
+    "AccountListFact": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "items": {
+            "$ref": "#/$defs/Account"
+          },
+          "title": "Value",
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "collected_at": {
+          "format": "date-time",
+          "title": "Collected At",
+          "type": "string"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        }
+      },
+      "required": [
+        "value",
+        "source",
+        "collected_at",
+        "confidence"
+      ],
+      "title": "AccountListFact",
+      "type": "object"
+    },
+    "AccountsFacts": {
+      "additionalProperties": false,
+      "description": "The `accounts` section: local accounts and the state of their passwords.\n\nNever holds a password hash, only the name of its scheme. Accounts whose password\nremora could not see are in `unknown_passwords`, and in neither `passwords` nor\n`empty_passwords`: a rule must not pass while that list has entries.",
+      "properties": {
+        "accounts": {
+          "$ref": "#/$defs/AccountListFact",
+          "description": "Every account in /etc/passwd, in file order."
+        },
+        "uid0": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "Names of accounts with UID 0. Each one is root."
+        },
+        "passwords": {
+          "additionalProperties": {
+            "$ref": "#/$defs/StrFact"
+          },
+          "description": "Password status by account name: `set`, `empty` (no password needed), `locked` (no password can match), or `missing` (/etc/shadow has no line for it).",
+          "title": "Passwords",
+          "type": "object"
+        },
+        "hash_schemes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/StrFact"
+          },
+          "description": "crypt(5) scheme by account name, such as `yescrypt`, for each account with a hash, locked ones included. `unknown` is a hash remora does not recognize.",
+          "title": "Hash Schemes",
+          "type": "object"
+        },
+        "empty_passwords": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "Names of accounts whose status is `empty`."
+        },
+        "unknown_passwords": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "Names of accounts whose password is in a file remora could not read."
+        },
+        "unread": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "Account files that are missing or that remora could not read."
+        },
+        "unparsed": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "Lines that are not a local account, as `path:line`. NIS lines land here."
+        }
+      },
+      "required": [
+        "accounts",
+        "uid0",
+        "passwords",
+        "hash_schemes",
+        "empty_passwords",
+        "unknown_passwords",
+        "unread",
+        "unparsed"
+      ],
+      "title": "AccountsFacts",
+      "type": "object"
+    },
     "BoolFact": {
       "additionalProperties": false,
       "properties": {
@@ -38,6 +163,45 @@
       ],
       "title": "Confidence",
       "type": "string"
+    },
+    "KernelFacts": {
+      "additionalProperties": false,
+      "description": "The `kernel` section: the running kernel, and the hardening sysctls in force.\n\nEvery sysctl remora looks for is in exactly one of `sysctls`, `absent` and\n`unread`. A rule must not pass on one that is in `unread`.",
+      "properties": {
+        "release": {
+          "$ref": "#/$defs/StrFact",
+          "description": "What `uname -r` prints, such as `6.8.0-45-generic`."
+        },
+        "version": {
+          "$ref": "#/$defs/OptionalStrFact",
+          "description": "What `uname -v` prints: the build number and date. Null if unreadable."
+        },
+        "sysctls": {
+          "additionalProperties": {
+            "$ref": "#/$defs/StrFact"
+          },
+          "description": "Running values by dotted name, such as `kernel.kptr_restrict`, as text. Not what /etc/sysctl.d would set at the next boot.",
+          "title": "Sysctls",
+          "type": "object"
+        },
+        "absent": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "Sysctls this kernel does not have."
+        },
+        "unread": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "Sysctls remora could not read. Some are readable by root only."
+        }
+      },
+      "required": [
+        "release",
+        "version",
+        "sysctls",
+        "absent",
+        "unread"
+      ],
+      "title": "KernelFacts",
+      "type": "object"
     },
     "OSFacts": {
       "additionalProperties": false,
@@ -364,6 +528,28 @@
       "anyOf": [
         {
           "$ref": "#/$defs/SSHFacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "accounts": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AccountsFacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "kernel": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/KernelFacts"
         },
         {
           "type": "null"

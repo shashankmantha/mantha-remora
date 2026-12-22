@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from fakes import FIXTURES, FakeTransport, machine, os_release, result
+from fakes import FIXTURES, FakeTransport, machine, os_release, proc_sys, result
 from remora import __version__, cli
 from remora.cli import app
 from remora.snapshot import loads
@@ -262,3 +262,43 @@ def test_scan_shows_effective_ssh_settings(monkeypatch: pytest.MonkeyPatch) -> N
     assert "settings from sshd -T" in out.stdout
     assert "(default)" not in out.stdout
     assert "Not readable" not in out.stdout
+
+
+def test_scan_shows_account_problems_and_no_hash(monkeypatch: pytest.MonkeyPatch) -> None:
+    files, commands = machine("seeded-accounts")
+    fake = FakeTransport(files, commands=commands, target="local")
+    monkeypatch.setattr(cli, "LocalTransport", lambda: fake)
+    out = runner.invoke(app, ["scan", "local"])
+    assert out.exit_code == 0
+    text = " ".join(out.stdout.split())
+    assert "Accounts 9 in /etc/passwd" in text
+    assert "UID 0 root, toor" in text
+    assert "Empty password guest, inline" in text
+    assert "descrypt (1), md5crypt (1), sha512crypt (2), yescrypt (1)" in text
+    assert "NotARealHash" not in out.output
+
+
+def test_scan_without_shadow_says_unknown_not_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    files, commands = machine("ubuntu-26.04")
+    del files["/etc/shadow"]
+    fake = FakeTransport(files, commands=commands, target="local")
+    monkeypatch.setattr(cli, "LocalTransport", lambda: fake)
+    out = runner.invoke(app, ["scan", "local"])
+    assert out.exit_code == 0
+    text = " ".join(out.stdout.split())
+    assert "Empty password unknown" in text
+    assert "Hash schemes unknown" in text
+    assert "Not readable: /etc/shadow (10 password(s) not checked)" in text
+
+
+def test_scan_shows_kernel_settings_and_gaps(monkeypatch: pytest.MonkeyPatch) -> None:
+    files, commands = proc_sys("ubuntu-26.04")
+    del files["/proc/sys/net/core/bpf_jit_harden"]  # root-only
+    fake = FakeTransport(files, commands=commands, target="local")
+    monkeypatch.setattr(cli, "LocalTransport", lambda: fake)
+    out = runner.invoke(app, ["scan", "local"])
+    assert out.exit_code == 0
+    text = " ".join(out.stdout.split())
+    assert "Kernel 7.0.0-14-generic, 47 sysctls read" in text
+    assert "kernel.kptr_restrict 1" in text
+    assert "Not readable: net.core.bpf_jit_harden" in text

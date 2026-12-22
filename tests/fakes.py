@@ -83,7 +83,7 @@ def result(
 
 
 def ls_command(directory: str) -> tuple[str, ...]:
-    """The exact command the SSH probe lists a directory with."""
+    """The exact command `remora.probes.listing` lists a directory with."""
     return ("ls", "-1A", "--", directory)
 
 
@@ -108,4 +108,32 @@ def machine(
             commands[ls_command(target)] = result(ls_command(target), names)
         else:
             files[target] = path.read_bytes()
+    return files, commands
+
+
+def proc_sys(
+    name: str,
+) -> tuple[
+    dict[str, bytes | TransportError], dict[tuple[str, ...], CommandResult | TransportError]
+]:
+    """/proc/sys files, and `ls` results for their directories, from a saved `sysctl -a`.
+
+    The dump is tests/fixtures/sysctl/NAME, one `key = value` per line. Its keys must
+    have no dot inside a part, which holds for everything but VLAN interface names.
+    """
+    files: dict[str, bytes | TransportError] = {}
+    entries: dict[str, set[str]] = {}
+    for line in (FIXTURES / "sysctl" / name).read_text().splitlines():
+        key, _, value = line.partition(" = ")
+        path = "/proc/sys/" + key.replace(".", "/")
+        files[path] = f"{value}\n".encode()
+        while path != "/proc/sys":
+            path, _, entry = path.rpartition("/")
+            entries.setdefault(path, set()).add(entry)
+    commands: dict[tuple[str, ...], CommandResult | TransportError] = {
+        ls_command(directory): result(
+            ls_command(directory), "".join(f"{entry}\n" for entry in sorted(found))
+        )
+        for directory, found in entries.items()
+    }
     return files, commands
