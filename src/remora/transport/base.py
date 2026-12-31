@@ -5,8 +5,10 @@ Probes never talk to subprocess or SSH directly. They get a `Transport` and call
 and later against a disk image.
 
 Read-only is enforced here, not just promised: `run()` refuses any program that is
-not on `READ_ONLY_COMMANDS`, and a program on `EXACT_ARGUMENTS` with any arguments
-but the ones listed there. Adding to either is a deliberate, reviewed change.
+not on `READ_ONLY_COMMANDS`. A program that can also change the system has a stricter
+rule on top: `EXACT_ARGUMENTS` lists the only argument lists it may run with, and
+`SUBCOMMANDS` the only subcommands, each with the only options it may take. Adding to
+any of the three is a deliberate, reviewed change.
 """
 
 from __future__ import annotations
@@ -23,10 +25,12 @@ from typing import Self
 READ_ONLY_COMMANDS: frozenset[str] = frozenset(
     {
         "cat",
+        "dpkg-query",
         "head",
         "id",
         "ls",
         "sshd",
+        "systemctl",
         "uname",
     }
 )
@@ -37,6 +41,22 @@ READ_ONLY_COMMANDS: frozenset[str] = frozenset(
 EXACT_ARGUMENTS: Mapping[str, frozenset[tuple[str, ...]]] = MappingProxyType(
     {
         "sshd": frozenset({("-T",)}),
+    }
+)
+
+# Programs where only some subcommands are read-only: the ones that may run, and the
+# options each may take. The subcommand must come first, and everything after it must be
+# a listed option, spelled exactly so. Options are listed because they matter as much as
+# the subcommand: `systemctl --host=X list-unit-files` would connect to another machine.
+SUBCOMMANDS: Mapping[str, Mapping[str, frozenset[str]]] = MappingProxyType(
+    {
+        "systemctl": MappingProxyType(
+            {
+                "list-unit-files": frozenset(
+                    {"--full", "--no-legend", "--no-pager", "--type=service,socket,timer"}
+                ),
+            }
+        ),
     }
 )
 
@@ -70,7 +90,7 @@ class CommandTimeout(TransportError):
 
 
 class CommandNotAllowed(TransportError):
-    """A probe asked to run a program that is not on the read-only list."""
+    """A probe asked for a program, subcommand or option that is not on the read-only list."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +113,8 @@ def check_command(argv: Sequence[str]) -> tuple[str, ...]:
 
     The program must be a bare name on the read-only list. Paths are refused so
     that `/tmp/cat` can never pass as `cat`. A program on `EXACT_ARGUMENTS` must
-    also have exactly one of its listed argument lists.
+    also have exactly one of its listed argument lists, and one on `SUBCOMMANDS` a
+    listed subcommand followed only by that subcommand's listed options.
     """
     if not argv:
         raise CommandNotAllowed("empty command")
@@ -106,7 +127,25 @@ def check_command(argv: Sequence[str]) -> tuple[str, ...]:
     if allowed is not None and tuple(argv[1:]) not in allowed:
         forms = " or ".join(repr(shlex.join((program, *args))) for args in sorted(allowed))
         raise CommandNotAllowed(f"{program!r} may only run as {forms}")
+    subcommands = SUBCOMMANDS.get(program)
+    if subcommands is not None:
+        _check_subcommand(program, argv[1:], subcommands)
     return tuple(argv)
+
+
+def _check_subcommand(
+    program: str, args: Sequence[str], subcommands: Mapping[str, frozenset[str]]
+) -> None:
+    options = subcommands.get(args[0]) if args else None
+    if options is None:
+        asked = shlex.join((program, *args[:1]))
+        listed = ", ".join(sorted(subcommands))
+        raise CommandNotAllowed(
+            f"{asked!r} is not allowed; {program!r} may only run with: {listed}"
+        )
+    for arg in args[1:]:
+        if arg not in options:
+            raise CommandNotAllowed(f"'{program} {args[0]}' may not run with {arg!r}")
 
 
 def render_command(argv: Sequence[str]) -> str:

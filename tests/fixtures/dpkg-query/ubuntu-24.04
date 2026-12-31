@@ -1,0 +1,10 @@
+adduser	3.137ubuntu1	all	adduser	3.137ubuntu1	install	installed
+apt	2.8.4ubuntu0.1	amd64	apt	2.8.4ubuntu0.1	install	installed
+bash	5.2.21-2ubuntu4	amd64	bash	5.2.21-2ubuntu4	install	installed
+coreutils	9.4-3ubuntu6.3	amd64	coreutils	9.4-3ubuntu6.3	install	installed
+libc6	2.39-0ubuntu8.13	amd64	glibc	2.39-0ubuntu8.13	install	installed
+libssl3t64	3.0.13-0ubuntu3.18	amd64	openssl	3.0.13-0ubuntu3.18	install	installed
+openssh-server	1:9.6p1-3ubuntu13.20	amd64	openssh	1:9.6p1-3ubuntu13.20	install	installed
+openssl	3.0.13-0ubuntu3.18	amd64	openssl	3.0.13-0ubuntu3.18	install	installed
+sudo	1.9.15p5-3ubuntu5.24.04.5	amd64	sudo	1.9.15p5-3ubuntu5.24.04.5	install	installed
+systemd	255.4-1ubuntu8.19	amd64	systemd	255.4-1ubuntu8.19	install	installed

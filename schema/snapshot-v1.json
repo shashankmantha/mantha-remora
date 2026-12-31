@@ -281,6 +281,111 @@
       "title": "OptionalStrFact",
       "type": "object"
     },
+    "Package": {
+      "additionalProperties": false,
+      "description": "One package whose files are on the target.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "architecture": {
+          "description": "Such as `amd64`, or `all`.",
+          "title": "Architecture",
+          "type": "string"
+        },
+        "source": {
+          "description": "The source package it was built from. Security advisories use this name.",
+          "title": "Source",
+          "type": "string"
+        },
+        "source_version": {
+          "title": "Source Version",
+          "type": "string"
+        },
+        "status": {
+          "description": "The package manager's own word. `installed` is the normal state; `unpacked`, `half-configured` and others mean an install or upgrade did not finish.",
+          "title": "Status",
+          "type": "string"
+        },
+        "held": {
+          "description": "True when upgrades skip this package.",
+          "title": "Held",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "architecture",
+        "source",
+        "source_version",
+        "status",
+        "held"
+      ],
+      "title": "Package",
+      "type": "object"
+    },
+    "PackageListFact": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "items": {
+            "$ref": "#/$defs/Package"
+          },
+          "title": "Value",
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "collected_at": {
+          "format": "date-time",
+          "title": "Collected At",
+          "type": "string"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        }
+      },
+      "required": [
+        "value",
+        "source",
+        "collected_at",
+        "confidence"
+      ],
+      "title": "PackageListFact",
+      "type": "object"
+    },
+    "PackagesFacts": {
+      "additionalProperties": false,
+      "description": "The `packages` section: what the distribution's package manager has installed.\n\nSoftware installed any other way (snap, flatpak, pip, containers, by hand) is not\nhere, so a missing name does not prove the software is missing.",
+      "properties": {
+        "manager": {
+          "$ref": "#/$defs/StrFact",
+          "description": "Which package manager was asked, such as `dpkg`."
+        },
+        "packages": {
+          "$ref": "#/$defs/PackageListFact",
+          "description": "Packages with files on disk. A name can repeat, once per architecture."
+        },
+        "removed": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "Names of removed packages whose config files are still there."
+        }
+      },
+      "required": [
+        "manager",
+        "packages",
+        "removed"
+      ],
+      "title": "PackagesFacts",
+      "type": "object"
+    },
     "ProbeOutcome": {
       "additionalProperties": false,
       "description": "Whether a probe produced its section. \"Not checked\" is never a pass.",
@@ -358,6 +463,30 @@
         "match_blocks"
       ],
       "title": "SSHFacts",
+      "type": "object"
+    },
+    "ServicesFacts": {
+      "additionalProperties": false,
+      "description": "The `services` section: systemd's services, sockets and timers, and which are enabled.\n\nAll three are here because each can start a service: Ubuntu's SSH server has\n`ssh.service` disabled and `ssh.socket` enabled. This says what is set to start, not\nwhat is running now.",
+      "properties": {
+        "unit_files": {
+          "additionalProperties": {
+            "$ref": "#/$defs/StrFact"
+          },
+          "description": "systemd's state for each unit file by full name, such as `ssh.socket`: `enabled`, `disabled`, `static`, `masked`, `alias`, `generated` and others.",
+          "title": "Unit Files",
+          "type": "object"
+        },
+        "enabled": {
+          "$ref": "#/$defs/StrListFact",
+          "description": "Names whose state is `enabled` or `enabled-runtime`. Other units can start too: `static` ones when another unit asks, `generated` ones from old init scripts."
+        }
+      },
+      "required": [
+        "unit_files",
+        "enabled"
+      ],
+      "title": "ServicesFacts",
       "type": "object"
     },
     "Source": {
@@ -550,6 +679,28 @@
       "anyOf": [
         {
           "$ref": "#/$defs/KernelFacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "packages": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PackagesFacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "services": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ServicesFacts"
         },
         {
           "type": "null"

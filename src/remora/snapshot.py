@@ -116,6 +116,29 @@ class AccountListFact(Fact[tuple[Account, ...]]):
     pass
 
 
+class Package(_Model):
+    """One package whose files are on the target."""
+
+    name: str
+    version: str
+    architecture: str = Field(description="Such as `amd64`, or `all`.")
+    source: str = Field(
+        description="The source package it was built from. Security advisories use this name."
+    )
+    source_version: str
+    status: str = Field(
+        description=(
+            "The package manager's own word. `installed` is the normal state; `unpacked`, "
+            "`half-configured` and others mean an install or upgrade did not finish."
+        )
+    )
+    held: bool = Field(description="True when upgrades skip this package.")
+
+
+class PackageListFact(Fact[tuple[Package, ...]]):
+    pass
+
+
 class ProbeStatus(StrEnum):
     OK = "ok"
     NOT_CHECKED = "not_checked"
@@ -232,6 +255,44 @@ class KernelFacts(_Model):
     )
 
 
+class PackagesFacts(_Model):
+    """The `packages` section: what the distribution's package manager has installed.
+
+    Software installed any other way (snap, flatpak, pip, containers, by hand) is not
+    here, so a missing name does not prove the software is missing.
+    """
+
+    manager: StrFact = Field(description="Which package manager was asked, such as `dpkg`.")
+    packages: PackageListFact = Field(
+        description="Packages with files on disk. A name can repeat, once per architecture."
+    )
+    removed: StrListFact = Field(
+        description="Names of removed packages whose config files are still there."
+    )
+
+
+class ServicesFacts(_Model):
+    """The `services` section: systemd's services, sockets and timers, and which are enabled.
+
+    All three are here because each can start a service: Ubuntu's SSH server has
+    `ssh.service` disabled and `ssh.socket` enabled. This says what is set to start, not
+    what is running now.
+    """
+
+    unit_files: dict[str, StrFact] = Field(
+        description=(
+            "systemd's state for each unit file by full name, such as `ssh.socket`: "
+            "`enabled`, `disabled`, `static`, `masked`, `alias`, `generated` and others."
+        )
+    )
+    enabled: StrListFact = Field(
+        description=(
+            "Names whose state is `enabled` or `enabled-runtime`. Other units can start too: "
+            "`static` ones when another unit asks, `generated` ones from old init scripts."
+        )
+    )
+
+
 class Snapshot(_Model):
     """Everything one scan learned about one target."""
 
@@ -254,6 +315,8 @@ class Snapshot(_Model):
     ssh: SSHFacts | None = None
     accounts: AccountsFacts | None = None
     kernel: KernelFacts | None = None
+    packages: PackagesFacts | None = None
+    services: ServicesFacts | None = None
 
 
 # Every Snapshot field that is not one of these is a probe's section.

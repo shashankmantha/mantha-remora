@@ -5,9 +5,11 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from fakes import FIXTURES, FakeTransport, machine, os_release, proc_sys, result
+from fakes import FIXTURES, FakeTransport, machine, os_release, proc_sys, result, saved_output
 from remora import __version__, cli
 from remora.cli import app
+from remora.probes.packages import DPKG_QUERY
+from remora.probes.services import LIST_UNIT_FILES
 from remora.snapshot import loads
 from remora.transport import TargetLost, TransportError
 
@@ -302,3 +304,28 @@ def test_scan_shows_kernel_settings_and_gaps(monkeypatch: pytest.MonkeyPatch) ->
     assert "Kernel 7.0.0-14-generic, 47 sysctls read" in text
     assert "kernel.kptr_restrict 1" in text
     assert "Not readable: net.core.bpf_jit_harden" in text
+
+
+def test_scan_shows_packages_and_services(monkeypatch: pytest.MonkeyPatch) -> None:
+    dpkg = saved_output("dpkg-query", "ubuntu-24.04")
+    dpkg += "nginx\t1.0\tamd64\tnginx\t1.0\thold\thalf-configured\n"
+    dpkg += "telnetd\t1.0\tamd64\tnetkit\t1.0\tdeinstall\tconfig-files\n"
+    units = saved_output("systemctl", "ubuntu-24.04")
+    fake = FakeTransport(
+        {},
+        commands={
+            DPKG_QUERY: result(DPKG_QUERY, dpkg),
+            LIST_UNIT_FILES: result(LIST_UNIT_FILES, units),
+        },
+        target="local",
+    )
+    monkeypatch.setattr(cli, "LocalTransport", lambda: fake)
+    out = runner.invoke(app, ["scan", "local"])
+    assert out.exit_code == 0
+    text = " ".join(out.stdout.split())
+    assert "Packages 11 from dpkg" in text
+    assert "Held back nginx" in text
+    assert "Install not finished nginx (half-configured)" in text
+    assert "Removed, config left 1" in text
+    assert "Services 8 of 37 unit files enabled" in text
+    assert "Sockets ssh" in text

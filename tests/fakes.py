@@ -82,6 +82,11 @@ def result(
     return CommandResult(tuple(argv), exit_code, stdout, stderr, 0.0)
 
 
+def saved_output(command: str, name: str) -> str:
+    """A command's saved output, from tests/fixtures/COMMAND/NAME."""
+    return (FIXTURES / command / name).read_text()
+
+
 def ls_command(directory: str) -> tuple[str, ...]:
     """The exact command `remora.probes.listing` lists a directory with."""
     return ("ls", "-1A", "--", directory)

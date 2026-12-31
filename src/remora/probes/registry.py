@@ -9,6 +9,17 @@ from remora.probes.accounts import AccountsProbe
 from remora.probes.base import Registry
 from remora.probes.kernel import KernelProbe
 from remora.probes.os import OSProbe
+from remora.probes.packages import PackagesProbe
+from remora.probes.services import ServicesProbe
 from remora.probes.ssh import SSHProbe
 
-DEFAULT_REGISTRY = Registry([OSProbe(), SSHProbe(), AccountsProbe(), KernelProbe()])
+DEFAULT_REGISTRY = Registry(
+    [
+        OSProbe(),
+        SSHProbe(),
+        AccountsProbe(),
+        KernelProbe(),
+        PackagesProbe(),
+        ServicesProbe(),
+    ]
+)

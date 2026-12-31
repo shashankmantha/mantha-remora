@@ -2,9 +2,9 @@
 
 `remora scan local` checks the machine remora runs on; `remora scan ssh HOST` checks
 another machine over SSH. A scan runs every registered probe (`remora.probes.registry`:
-for now the OS fingerprint, the SSH server config, the local accounts and the kernel
-settings) and prints what each found. A probe that could not check its area is shown as
-"not checked" with the reason, and the scan goes on.
+for now the OS fingerprint, the SSH server config, the local accounts, the kernel
+settings, the packages and the services) and prints what each found. A probe that could
+not check its area is shown as "not checked" with the reason, and the scan goes on.
 `--out FILE` also saves the scan as a snapshot (see `remora.snapshot`), the JSON that
 rules, reports and Atoll read. Later commits add the rules and the report.
 Commands such as `explain` and `rules` are added in later commits, each as its own
@@ -34,7 +34,9 @@ from remora.snapshot import (
     Confidence,
     KernelFacts,
     OSFacts,
+    PackagesFacts,
     ProbeStatus,
+    ServicesFacts,
     Snapshot,
     SSHFacts,
     dumps,
@@ -216,6 +218,10 @@ def _print_snapshot(snapshot: Snapshot) -> None:
         _print_accounts(snapshot.accounts)
     if snapshot.kernel is not None:
         _print_kernel(snapshot.kernel)
+    if snapshot.packages is not None:
+        _print_packages(snapshot.packages)
+    if snapshot.services is not None:
+        _print_services(snapshot.services)
     for name, outcome in snapshot.probes.items():
         if outcome.status is ProbeStatus.NOT_CHECKED:
             reason = escape(outcome.reason or "no reason given")
@@ -312,3 +318,39 @@ def _print_kernel(facts: KernelFacts) -> None:
     if facts.unread.value:
         listed = escape(", ".join(facts.unread.value))
         console.print(f"[yellow]Not readable:[/yellow] {listed}")
+
+
+def _print_packages(facts: PackagesFacts) -> None:
+    """Print how many packages there are, and name the ones in an unusual state."""
+    packages = facts.packages.value
+    held = [package.name for package in packages if package.held]
+    unfinished = [
+        f"{package.name} ({package.status})"
+        for package in packages
+        if package.status != "installed"
+    ]
+    console.print()
+    console.print(f"[bold]Packages[/bold]  {len(packages)} from {escape(facts.manager.value)}")
+    table = Table(show_header=False, box=None, pad_edge=False)
+    table.add_column(style="bold")
+    table.add_column()
+    table.add_row("Held back", escape(", ".join(held)) or "none")
+    table.add_row("Install not finished", escape(", ".join(unfinished)) or "none")
+    table.add_row("Removed, config left", str(len(facts.removed.value)))
+    console.print(table)
+
+
+def _print_services(facts: ServicesFacts) -> None:
+    """Print the enabled units, grouped by what kind of unit they are."""
+    console.print()
+    console.print(
+        f"[bold]Services[/bold]  {len(facts.enabled.value)} of {len(facts.unit_files)} "
+        "unit files enabled"
+    )
+    table = Table(show_header=False, box=None, pad_edge=False)
+    table.add_column(style="bold")
+    table.add_column()
+    for label, suffix in (("Services", ".service"), ("Sockets", ".socket"), ("Timers", ".timer")):
+        names = [n.removesuffix(suffix) for n in facts.enabled.value if n.endswith(suffix)]
+        table.add_row(label, escape(", ".join(names)) or "none")
+    console.print(table)
